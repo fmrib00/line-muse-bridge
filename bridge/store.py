@@ -13,6 +13,7 @@ class Store:
     def __init__(self, path: Path):
         self.path = path
         self.thread_id: str | None = None
+        self.summary_thread_id: str | None = None   # Muse side chat for group summaries
         self.last_seq: int = 0          # newest Muse message already handed to LINE
         self.seq_initialized: bool = False
         self.outbox: list[str] = []     # text bubbles waiting for "查看结果"
@@ -29,6 +30,7 @@ class Store:
         except (OSError, ValueError):
             return
         self.thread_id = d.get("thread_id")
+        self.summary_thread_id = d.get("summary_thread_id")
         self.last_seq = int(d.get("last_seq") or 0)
         self.seq_initialized = bool(d.get("seq_initialized"))
         self.outbox = list(d.get("outbox") or [])
@@ -41,6 +43,7 @@ class Store:
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps({
             "thread_id": self.thread_id,
+            "summary_thread_id": self.summary_thread_id,
             "last_seq": self.last_seq,
             "seq_initialized": self.seq_initialized,
             "outbox": self.outbox,

@@ -81,6 +81,26 @@ class LineAPI:
         return await self._post("/v2/bot/chat/loading/start",
                                 {"chatId": chat_id, "loadingSeconds": seconds})
 
+    # -- group chats ---------------------------------------------------------------------------
+    async def chat_name(self, kind: str, chat_id: str) -> str:
+        """The group's name ("" for multi-person chats, which have none, or on error)."""
+        if kind != "group":
+            return ""
+        try:
+            return (await self._call("GET", f"/v2/bot/group/{chat_id}/summary")).get("groupName") or ""
+        except LineError:
+            return ""
+
+    async def member_name(self, kind: str, chat_id: str, user_id: str) -> str:
+        """Display name of a member of a group or multi-person chat ("" on error)."""
+        if not user_id:
+            return ""
+        path = "group" if kind == "group" else "room"
+        try:
+            return (await self._call("GET", f"/v2/bot/{path}/{chat_id}/member/{user_id}")).get("displayName") or ""
+        except LineError:
+            return ""
+
     # -- channel management (used by the setup page) -----------------------------------------
     async def _call(self, method: str, path: str, payload: dict | None = None, timeout: float = 15) -> dict:
         try:

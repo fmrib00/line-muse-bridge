@@ -154,11 +154,28 @@
     <div id="options-out"></div>
     <p class="note" id="bridge-line"></p>
   </section>
+
+  <!-- Groups -->
+  <section class="card">
+    <h2>群组（选用）</h2>
+    <p class="note">把官方帐号邀请进 LINE 群组后，你在群里发送 <code>/watch</code>，程序就开始把这个群的文字消息记录在这台电脑上；
+      你在 LINE 私聊发送 <code>/summary</code>，才会交给 Muse 整理摘要。群里的人会看到官方帐号加入和开始记录的提示。
+      需要先在 LINE Developers 主控台的 Messaging API 分页打开「Allow bot to join group chats」。</p>
+    <label><input type="checkbox" id="g-enabled"> 开启群组功能</label>
+    <label for="g-keywords">关键词提醒（每行一个，或用逗号分隔；群里有人提到就通知你）</label>
+    <textarea id="g-keywords" placeholder="急&#10;报价&#10;客诉"></textarea>
+    <label><input type="checkbox" id="g-push"> 关键词提醒用推送通知我（占 LINE 推送额度，和上面共用每日上限；不勾选就放进「查看结果」）</label>
+    <label for="g-days">记录保留几天</label>
+    <input id="g-days" type="number" min="1" max="90">
+    <div class="row"><button id="save-groups">保存群组设置</button></div>
+    <div id="groups-out"></div>
+    <div id="g-list"></div>
+  </section>
 </main>
 
 <script>
 const $ = (id) => document.getElementById(id);
-let S = null, formTouched = false;
+let S = null, formTouched = false, groupsTouched = false;
 
 function msg(el, text, kind) {
   el.innerHTML = "";
@@ -266,6 +283,33 @@ function render(s) {
   // Options
   if (document.activeElement !== $("limit")) $("limit").value = s.options.push_daily_limit;
   $("push").checked = s.options.push_when_done;
+  // Groups
+  const g = s.groups;
+  if (!groupsTouched) {
+    $("g-enabled").checked = g.enabled;
+    $("g-keywords").value = g.keywords;
+    $("g-push").checked = g.alert_push;
+    $("g-days").value = g.keep_days;
+  }
+  const list = $("g-list");
+  list.textContent = "";
+  if (g.enabled) {
+    const p = document.createElement("p");
+    p.className = "note";
+    p.textContent = g.list.length ? "正在记录的群组：" : "目前没有在记录的群组。";
+    list.appendChild(p);
+    g.list.forEach(item => {
+      const row = document.createElement("div");
+      row.className = "row";
+      const span = document.createElement("span");
+      span.textContent = `${item.name}（24 小时内 ${item.today} 则，共 ${item.count} 则）`;
+      const btn = document.createElement("button");
+      btn.textContent = "停止记录并删除";
+      btn.onclick = (e) => { if (confirm(`停止记录「${item.name}」并删除已记录的消息？`)) api("/api/groups/forget", { id: item.id }, e.target); };
+      row.append(span, btn);
+      list.appendChild(row);
+    });
+  }
   const br = s.bridge;
   $("bridge-line").textContent = `目前：${br.busy ? "Muse 正在处理任务" : "空闲"}，排队 ${br.queued} 个，待查看结果 ${br.outbox} 则。`;
 }
@@ -296,6 +340,14 @@ $("save-connect").onclick = async (e) => {
 $("check-webhook").onclick = async (e) => { const j = await api("/api/webhook/check", {}, e.target); if (!j.ok) msg($("connect-out"), j.error, "err"); };
 $("bind-code").onclick = async (e) => { const j = await api("/api/bind/code", {}, e.target); if (!j.ok) alert(j.error); };
 $("unbind").onclick = (e) => { if (confirm("解除绑定后，需要重新用验证码绑定。确定吗？")) api("/api/bind/reset", {}, e.target); };
+
+["g-enabled", "g-keywords", "g-push", "g-days"].forEach(id => $(id).addEventListener("input", () => groupsTouched = true));
+$("save-groups").onclick = async (e) => {
+  const j = await api("/api/groups", { enabled: $("g-enabled").checked, keywords: $("g-keywords").value,
+                                       alert_push: $("g-push").checked, keep_days: Number($("g-days").value) }, e.target);
+  if (j.ok) groupsTouched = false;
+  msg($("groups-out"), j.ok ? "已保存。" : j.error, j.ok ? "ok" : "err");
+};
 $("save-options").onclick = async (e) => {
   const j = await api("/api/options", { push_when_done: $("push").checked, push_daily_limit: Number($("limit").value) }, e.target);
   msg($("options-out"), j.ok ? "已保存。" : j.error, j.ok ? "ok" : "err");

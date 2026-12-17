@@ -11,6 +11,7 @@ from .line_api import LineAPI, LineError
 from . import muse as muse_mod
 from .muse import MuseAuthError, MuseClient, MuseError, find_muse_cli, write_cookie
 from .settings import CONNECT_MODES, Settings
+from .groups import parse_keywords
 from .store import Store
 
 log = logging.getLogger("bridge.service")
@@ -168,6 +169,16 @@ class Service:
         self.s.push_daily_limit = max(0, min(200, int(push_daily_limit)))
         self.s.save()
 
+    def save_groups(self, enabled: bool, keywords: str, alert_push: bool, keep_days: int) -> None:
+        self.s.groups_enabled = bool(enabled)
+        self.s.alert_keywords = "\n".join(parse_keywords(keywords))
+        self.s.alert_push = bool(alert_push)
+        self.s.group_keep_days = max(1, min(90, int(keep_days)))
+        self.s.save()
+
+    def forget_group(self, gid: str) -> bool:
+        return self.bridge.groups.forget(gid)
+
     def unbind(self) -> None:
         self.s.owner_user_id = ""
         self.s.save()
@@ -198,6 +209,10 @@ class Service:
             "owner": {"bound": bool(self.s.owner_user_id), "code": b.bind_code if b.bind_seconds_left() else None,
                       "seconds_left": b.bind_seconds_left()},
             "options": {"push_when_done": self.s.push_when_done, "push_daily_limit": self.s.push_daily_limit},
+            "groups": {"enabled": self.s.groups_enabled, "keywords": self.s.alert_keywords,
+                       "alert_push": self.s.alert_push, "keep_days": self.s.group_keep_days,
+                       "list": [{"id": g.id, "name": g.label(), "count": b.groups.count(g.id),
+                                 "today": b.groups.count(g.id, 24)} for g in b.groups.watched()]},
             "bridge": {"busy": b.busy, "queued": b.queue.qsize(), "outbox": len(self.store.outbox)},
             "env_locked": self.s.env_locked,
         }

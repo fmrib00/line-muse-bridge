@@ -279,3 +279,17 @@ def test_check_muse_messages(tmp_path, monkeypatch):
     write_cookie("abc", tmp_path / "cli")
     asyncio.run(svc.check_muse())
     assert svc.muse_state["ok"] is False and "hatch_sess" in svc.muse_state["error"]
+
+
+def test_admin_group_settings_and_forget(tmp_path):
+    c, svc, _ = admin_client(tmp_path)
+    r = c.post("/api/groups", json={"enabled": True, "keywords": "急, 报价\n客诉", "alert_push": False,
+                                    "keep_days": 500}, headers=ORIGIN)
+    g = r.json()["state"]["groups"]
+    assert g["enabled"] and g["keywords"] == "急\n报价\n客诉" and g["keep_days"] == 90 and g["list"] == []
+    svc.bridge.groups.watch("Cx", "group", "群")
+    svc.bridge.groups.append("Cx", "U1", "A", "hi")
+    assert c.get("/api/state").json()["groups"]["list"][0]["count"] == 1
+    assert c.post("/api/groups/forget", json={"id": "Cx"}, headers=ORIGIN).json()["ok"]
+    assert c.post("/api/groups/forget", json={"id": "Cx"}, headers=ORIGIN).status_code == 400
+    assert Settings.load(tmp_path, env_file=None).groups_enabled

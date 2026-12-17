@@ -136,4 +136,21 @@ def create_admin_app(svc: Service) -> FastAPI:
             return fail("设置值不正确。")
         return ok()
 
+    @app.post("/api/groups")
+    async def groups(request: Request):
+        d = await body(request)
+        try:
+            svc.save_groups(bool(d.get("enabled")), str(d.get("keywords") or ""),
+                            bool(d.get("alert_push")), int(d.get("keep_days") or 7))
+        except (TypeError, ValueError):
+            return fail("设置值不正确。")
+        return ok()
+
+    @app.post("/api/groups/forget")
+    async def groups_forget(request: Request):
+        d = await body(request)
+        if not svc.forget_group(str(d.get("id") or "")):
+            return fail("找不到这个群组。")
+        return ok()
+
     return app

@@ -8,6 +8,9 @@ Design goals:
     brings a fresh, free reply token).
   * Multi-turn: every message goes to the same Muse side chat, so Muse keeps
     the conversation. "/new" starts a fresh side chat.
+  * Group chats (optional): text of groups the owner switched on with /watch is
+    kept on this computer only; Muse sees it only when the owner asks for a
+    /summary, in a separate side chat, fenced as data it must not act on.
 """
 from __future__ import annotations
 
@@ -22,6 +25,7 @@ from dataclasses import dataclass, field
 from fastapi import FastAPI, Request
 from fastapi.responses import PlainTextResponse
 
+from .groups import GroupLog, matches, message_text, parse_keywords, summary_prompt, SUMMARY_MAX_HOURS
 from .line_api import FETCH_DATA, LineAPI, text_message, verify_signature, with_quick_reply
 from .muse import MuseAuthError, MuseClient, MuseError, is_assistant
 from .settings import Settings
@@ -45,7 +49,21 @@ HELP = (
     "/help  显示这段说明"
 )
 
+GROUP_HELP = (
+    "\n\n群组：\n"
+    "/groups  列出正在记录的群组\n"
+    "/summary 编号 小时  整理某个群组的摘要，例如 /summary 1 或 /summary 1 48\n"
+    "（在群里发 /watch 开始记录、/unwatch 停止并删除记录）"
+)
+GROUP_JOIN = ("大家好，我是群主的 Muse 小帮手。\n"
+              "群主在群里发送 /watch 之后，我才会开始记录本群的文字消息（用于整理摘要）；在那之前我什么都不记录。")
+SUMMARY_TITLE = "LINE 群组摘要"
+
 FETCH_WORDS = {"查看结果", "结果", "?", "？", "/fetch", "/result"}
+WATCH_WORDS = {"/watch", "/记录", "/開始記錄"}
+UNWATCH_WORDS = {"/unwatch", "/停止记录", "/停止記錄"}
+GROUPS_WORDS = {"/groups", "/群组", "/群組"}
+SUMMARY_RE = re.compile(r"^/(?:summary|摘要)(?:\s+(\d+))?(?:\s+(\d+))?\s*$", re.I)
 NEW_WORDS = {"/new", "/新话题", "新话题"}
 HELP_WORDS = {"/help", "help", "/帮助", "帮助"}
 STATUS_WORDS = {"/status", "/状态"}
@@ -56,6 +74,7 @@ class Turn:
     text: str
     future: asyncio.Future
     started: float = field(default_factory=time.monotonic)
+    thread: str = "main"          # "main" (the conversation) or "summary" (group summaries)
 
 
 def friendly_error(e: Exception) -> str:
@@ -78,6 +97,11 @@ class Bridge:
         self.bind_expires = 0.0
         self.bind_tries = 0
         self._tasks: set[asyncio.Task] = set()
+        self.groups = GroupLog(cfg.data_dir / "groups")
+        self._names: dict[tuple[str, str], str] = {}
+
+    def help_text(self) -> str:
+        return HELP + (GROUP_HELP if self.cfg.groups_enabled else "")
 
     # -- owner binding ---------------------------------------------------------------
     def new_bind_code(self) -> str:
@@ -102,7 +126,7 @@ class Bridge:
             self.bind_code = None
             log.info("owner bound")
             if token:
-                await self.line.reply(token, [text_message("✅ 绑定成功！现在开始，你在这里说的话都会传给你的 Muse。\n\n" + HELP)])
+                await self.line.reply(token, [text_message("✅ 绑定成功！现在开始，你在这里说的话都会传给你的 Muse。\n\n" + self.help_text())])
             return
         if live and re.fullmatch(r"\d{6}", text):
             self.bind_tries += 1
@@ -134,6 +158,7 @@ class Bridge:
     def start(self) -> None:
         self.spawn(self._worker())
         self.spawn(self._followup_loop())
+        self.spawn(self._housekeeping())
 
     async def stop(self) -> None:
         for t in list(self._tasks):
@@ -159,7 +184,19 @@ class Bridge:
             s.save()
         return s.thread_id
 
-    async def _ask(self, text: str) -> str:
+    async def _ask_summary(self, text: str) -> str:
+        s = self.store
+        if not s.summary_thread_id:
+            s.summary_thread_id = await self.muse.new_thread(SUMMARY_TITLE)
+            s.save()
+        r = await self.muse.send(text, s.summary_thread_id, self.cfg.muse_wait)
+        if r.text is None:
+            return "Muse 没有在时限内整理完。可以到 Muse App 的「LINE 群组摘要」侧聊查看。"
+        return r.text or "（Muse 没有回传文字。）"
+
+    async def _ask(self, text: str, thread: str = "main") -> str:
+        if thread == "summary":
+            return await self._ask_summary(text)
         thread = await self._ensure_thread()
         r = await self.muse.send(text, thread, self.cfg.muse_wait)
         if r.text is None:
@@ -175,7 +212,7 @@ class Bridge:
             turn = await self.queue.get()
             self.current = turn
             try:
-                result = await self._ask(turn.text)
+                result = await self._ask(turn.text, turn.thread)
             except asyncio.CancelledError:
                 raise
             except Exception as e:  # report every failure back to LINE
@@ -213,6 +250,15 @@ class Bridge:
             self.store.add_outbox(bubbles)   # also saves last_seq
             log.info("follow-up: %d new Muse message(s) to outbox", len(new))
             await self._maybe_push()
+
+    async def _housekeeping(self) -> None:
+        """Drop group records older than the retention period, at start and then hourly."""
+        while True:
+            try:
+                await asyncio.to_thread(self.groups.prune, self.cfg.group_keep_days)
+            except Exception as e:
+                log.info("group prune failed: %s", e)
+            await asyncio.sleep(3600)
 
     # -- LINE side: delivery -----------------------------------------------------------
     def _buttons(self, force_fetch: bool = False) -> list[tuple[str, str]]:
@@ -259,7 +305,10 @@ class Bridge:
         if ev.get("mode") == "standby":
             return
         src = ev.get("source") or {}
-        if src.get("type") != "user":       # ignore groups and rooms
+        if src.get("type") in ("group", "room"):
+            await self.on_group_event(ev, src)
+            return
+        if src.get("type") != "user":
             return
         uid, token = src.get("userId") or "", ev.get("replyToken")
         owner = self.cfg.owner_user_id
@@ -277,7 +326,7 @@ class Bridge:
 
         kind = ev.get("type")
         if kind == "follow":
-            await self._reply(token, ["你好！我会把你的消息转给 Muse。\n\n" + HELP])
+            await self._reply(token, ["你好！我会把你的消息转给 Muse。\n\n" + self.help_text()])
         elif kind == "postback":
             data = (ev.get("postback") or {}).get("data")
             if data == FETCH_DATA:
@@ -297,7 +346,12 @@ class Bridge:
         if not text:
             return
         if word in HELP_WORDS:
-            return await self._reply(token, [HELP])
+            return await self._reply(token, [self.help_text()])
+        if word in GROUPS_WORDS:
+            return await self.list_groups(token)
+        m = SUMMARY_RE.match(text)
+        if m:
+            return await self.summarize(ev, token, m.group(1), m.group(2))
         if word in FETCH_WORDS:
             return await self.fetch(token)
         if word in NEW_WORDS:
@@ -306,8 +360,8 @@ class Bridge:
             return await self.status(token, ev)
         await self.ask(ev, token, text)
 
-    async def ask(self, ev: dict, token: str, text: str) -> None:
-        turn = Turn(text, asyncio.get_running_loop().create_future())
+    async def ask(self, ev: dict, token: str, text: str, thread: str = "main") -> None:
+        turn = Turn(text, asyncio.get_running_loop().create_future(), thread=thread)
         ahead = self.queue.qsize() + (1 if self.current else 0)
         self.queue.put_nowait(turn)
         if ahead:
@@ -392,6 +446,121 @@ class Bridge:
         else:
             lines.append("推送：关闭（不占 LINE 额度）")
         await self._reply(token, ["\n".join(lines)])
+
+
+    # -- group chats -------------------------------------------------------------------
+    async def on_group_event(self, ev: dict, src: dict) -> None:
+        kind = src.get("type")
+        gid = src.get("groupId") or src.get("roomId") or ""
+        uid = src.get("userId") or ""
+        token = ev.get("replyToken")
+        etype = ev.get("type")
+        if not gid:
+            return
+        if etype == "leave":                 # the bot was removed: delete what it recorded
+            if self.groups.forget(gid):
+                log.info("removed from a group; its records were deleted")
+            return
+        owner = self.cfg.owner_user_id
+        if not (self.cfg.groups_enabled and owner):
+            return
+        if not self.store.check_and_mark(ev.get("webhookEventId")):
+            return
+        if etype == "join":
+            if token:
+                await self.line.reply(token, [text_message(GROUP_JOIN)])
+            return
+        if etype != "message":
+            return
+        msg = ev.get("message") or {}
+        text = message_text(msg)
+        word = text.strip().lower()
+        if uid == owner and word in WATCH_WORDS:
+            name = await self.line.chat_name(kind, gid)
+            g = self.groups.watch(gid, kind, name)
+            log.info("started recording a group")
+            if token:
+                await self.line.reply(token, [text_message(
+                    f"📝 从现在起，我会记录「{g.label()}」的文字消息，只存在群主的电脑上，"
+                    f"保留 {self.cfg.group_keep_days} 天，用来帮群主整理摘要。\n"
+                    "群主发送 /unwatch 就会停止记录并删除记录。")])
+            return
+        if uid == owner and word in UNWATCH_WORDS:
+            self.groups.forget(gid)
+            log.info("stopped recording a group")
+            if token:
+                await self.line.reply(token, [text_message("已停止记录，本群的记录也已删除。")])
+            return
+        if not self.groups.is_watched(gid):
+            return
+        name = await self._member_name(kind, gid, uid)
+        ts = ev.get("timestamp")
+        self.groups.append(gid, uid, name, text, ts / 1000 if ts else None)
+        if uid != owner and msg.get("type") == "text":
+            hit = matches(text, parse_keywords(self.cfg.alert_keywords))
+            if hit:
+                await self._alert(self.groups.groups[gid].label(), name, text, hit)
+
+    async def _member_name(self, kind: str, gid: str, uid: str) -> str:
+        key = (gid, uid)
+        if key not in self._names:
+            if len(self._names) > 2000:
+                self._names.clear()
+            self._names[key] = await self.line.member_name(kind, gid, uid)
+        return self._names[key]
+
+    async def _alert(self, group: str, name: str, text: str, keyword: str) -> None:
+        bubble = f"🔔 关键词「{keyword}」｜{group}\n{name or '成员'}：{text[:300]}"
+        owner = self.cfg.owner_user_id
+        if self.cfg.alert_push and self.store.can_push(self.cfg.push_daily_limit):
+            if await self.line.push(owner, [text_message(bubble)]):
+                self.store.count_push()
+                return
+        self.store.add_outbox([bubble])      # shown with 查看结果 (free)
+
+    async def list_groups(self, token: str) -> None:
+        if not self.cfg.groups_enabled:
+            await self._reply(token, ["群组功能没有开启。请在电脑的设置网页「选项」里打开。"])
+            return
+        groups = self.groups.watched()
+        if not groups:
+            await self._reply(token, [
+                "目前没有在记录的群组。\n\n"
+                "1. 在 LINE Developers 主控台的 Messaging API 分页，打开「Allow bot to join group chats」\n"
+                "2. 把这个官方帐号邀请进群组\n"
+                "3. 你在群里发送 /watch"])
+            return
+        lines = ["正在记录的群组："]
+        for i, g in enumerate(groups, 1):
+            lines.append(f"{i}. {g.label()} — 24 小时内 {self.groups.count(g.id, 24)} 则，"
+                         f"共 {self.groups.count(g.id)} 则")
+        lines.append("\n发送 /summary 编号 小时 整理摘要，例如 /summary 1 或 /summary 1 48。")
+        await self._reply(token, ["\n".join(lines)])
+
+    async def summarize(self, ev: dict, token: str, index: str | None, hours: str | None) -> None:
+        if not self.cfg.groups_enabled:
+            await self._reply(token, ["群组功能没有开启。请在电脑的设置网页「选项」里打开。"])
+            return
+        groups = self.groups.watched()
+        if not groups:
+            await self.list_groups(token)
+            return
+        if index is None and len(groups) > 1:
+            await self.list_groups(token)
+            return
+        i = int(index or 1)
+        if not 1 <= i <= len(groups):
+            await self._reply(token, [f"没有第 {i} 个群组。发送 /groups 看编号。"])
+            return
+        g = groups[i - 1]
+        h = max(1, min(SUMMARY_MAX_HOURS, int(hours or 24)))
+        recs = self.groups.recent(g.id, h)
+        if not recs:
+            await self._reply(token, [f"「{g.label()}」最近 {h} 小时没有记录。"])
+            return
+        prompt, n = summary_prompt(g, recs, h)
+        log.info("group summary requested (%d messages)", n)
+        await self.ask(ev, token, prompt, thread="summary")
 
 
 def create_public_app(cfg: Settings, bridge: Bridge) -> FastAPI:

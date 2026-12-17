@@ -19,6 +19,10 @@ SAVED = {
     "PUBLIC_HOSTNAME": "public_hostname",
     "PUSH_WHEN_DONE": "push_when_done",
     "PUSH_DAILY_LIMIT": "push_daily_limit",
+    "GROUPS_ENABLED": "groups_enabled",
+    "ALERT_KEYWORDS": "alert_keywords",
+    "ALERT_PUSH": "alert_push",
+    "GROUP_KEEP_DAYS": "group_keep_days",
 }
 # Settings that only come from the environment.
 ENV_ONLY = {
@@ -74,6 +78,11 @@ class Settings:
     # Push (counts against the LINE monthly quota)
     push_when_done: bool = False
     push_daily_limit: int = 5
+    # Group chats (off by default; each group is switched on by the owner with /watch)
+    groups_enabled: bool = False
+    alert_keywords: str = ""             # comma or newline separated
+    alert_push: bool = False             # push keyword alerts (counts toward push_daily_limit)
+    group_keep_days: int = 7
     # Muse
     muse_cli: str = ""
     muse_wait: int = 600
