@@ -19,6 +19,7 @@ import webbrowser
 
 import uvicorn
 
+from . import __version__
 from .admin import create_admin_app
 from .app import create_public_app
 from .procs import kill_children_on_exit
@@ -91,7 +92,8 @@ async def amain(open_browser: bool) -> None:
     svc = Service(settings)
     public = server(create_public_app(settings, svc.bridge), settings.host, settings.port)
     admin = server(create_admin_app(svc), "127.0.0.1", settings.admin_port)
-    log.info("setup page: %s   webhook: http://%s:%s/callback", url, settings.host, settings.port)
+    log.info("line-muse-bridge %s  setup page: %s   webhook: http://%s:%s/callback",
+             __version__, url, settings.host, settings.port)
 
     def stop():
         public.should_exit = admin.should_exit = True
