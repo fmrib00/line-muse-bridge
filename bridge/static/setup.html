@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LINE ⇄ Muse 设置</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --text: #1d2129; --muted: #6b7280; --line: #e5e7eb;
+    --accent: #06c755; --accent-dark: #05a647; --warn: #b45309; --warn-bg: #fff7ed;
+    --err: #b91c1c; --err-bg: #fef2f2; --ok-bg: #ecfdf3;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #111317; --card: #1a1d23; --text: #e8eaed; --muted: #9aa0a6; --line: #2d3139;
+            --warn-bg: #2a1f10; --err-bg: #2a1414; --ok-bg: #10261a; --warn: #f0b35a; --err: #f28b82; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.6 -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 28px 18px 60px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 22px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; margin-bottom: 16px; }
+  .card h2 { font-size: 17px; margin: 0 0 12px; display: flex; align-items: center; gap: 10px; }
+  .num { width: 26px; height: 26px; border-radius: 50%; background: var(--line); display: inline-grid; place-items: center; font-size: 14px; flex: none; }
+  .done .num { background: var(--accent); color: #fff; }
+  .chip { margin-left: auto; font-size: 12px; font-weight: normal; padding: 2px 10px; border-radius: 99px; background: var(--line); color: var(--muted); }
+  .done .chip { background: var(--ok-bg); color: var(--accent-dark); }
+  label { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 4px; }
+  input[type=text], input[type=password], input[type=number], textarea, select {
+    width: 100%; padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px; font: inherit;
+    background: var(--bg); color: var(--text); }
+  textarea { min-height: 70px; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+  button { font: inherit; padding: 8px 16px; border-radius: 8px; border: 1px solid var(--line);
+           background: var(--card); color: var(--text); cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary:hover { background: var(--accent-dark); }
+  button:disabled { opacity: .55; cursor: wait; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; align-items: center; }
+  .note { font-size: 13px; color: var(--muted); }
+  .msg { border-radius: 8px; padding: 9px 12px; margin-top: 12px; font-size: 14px; white-space: pre-wrap; }
+  .msg.ok { background: var(--ok-bg); }
+  .msg.warn { background: var(--warn-bg); color: var(--warn); }
+  .msg.err { background: var(--err-bg); color: var(--err); }
+  .modes { display: grid; gap: 8px; }
+  .mode { display: flex; gap: 10px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; cursor: pointer; }
+  .mode input { margin-top: 4px; }
+  .mode b { display: block; }
+  .mode span { font-size: 13px; color: var(--muted); }
+  .kv { display: grid; grid-template-columns: 110px 1fr; gap: 4px 12px; font-size: 14px; margin-top: 12px; }
+  .kv div:nth-child(odd) { color: var(--muted); }
+  code, .mono { font-family: ui-monospace, Consolas, monospace; font-size: 13px; word-break: break-all; }
+  .code { font-size: 40px; letter-spacing: 8px; font-weight: 700; font-family: ui-monospace, Consolas, monospace; margin: 8px 0 0; }
+  details { margin-top: 12px; } summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+  pre.log { background: var(--bg); border-radius: 8px; padding: 10px; font-size: 12px; max-height: 180px; overflow: auto; white-space: pre-wrap; }
+  .banner { background: var(--ok-bg); border: 1px solid var(--accent); border-radius: 12px; padding: 14px 18px; margin-bottom: 16px; display: none; }
+  ol { margin: 6px 0 0; padding-left: 20px; } li { margin: 4px 0; }
+  a { color: var(--accent-dark); }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>LINE ⇄ Muse 设置</h1>
+  <p class="sub">在 LINE 里和你的 Muse 对话。这个页面只有这台电脑能打开。</p>
+
+  <div class="banner" id="banner">✅ <b>全部完成！</b>现在可以在 LINE 里和 Muse 对话了。这个页面可以关掉，程序会在后台继续运行。</div>
+
+  <!-- 1. LINE -->
+  <section class="card" id="c-line">
+    <h2><span class="num">1</span>LINE 官方帐号<span class="chip">未完成</span></h2>
+    <p class="note">到 <a href="https://developers.line.biz/console/" target="_blank" rel="noopener">LINE Developers 主控台</a>，打开你官方帐号的 channel：
+      <b>Basic settings</b> 分页有 Channel secret，<b>Messaging API</b> 分页最下面可以 Issue Channel access token。</p>
+    <label for="secret">Channel secret</label>
+    <input id="secret" type="password" autocomplete="off">
+    <label for="token">Channel access token（长期）</label>
+    <input id="token" type="password" autocomplete="off">
+    <div class="row"><button class="primary" id="save-line">保存并检查</button></div>
+    <div id="line-out"></div>
+    <div class="msg warn">别忘了：在 LINE Official Account Manager →「設定 → 回應設定」把<b>自動回應訊息</b>关掉，否则你会收到两个回答。</div>
+  </section>
+
+  <!-- 2. Muse -->
+  <section class="card" id="c-muse">
+    <h2><span class="num">2</span>Muse 登录<span class="chip">未完成</span></h2>
+    <ol class="note">
+      <li>在浏览器打开 <a href="https://muse.ai/" target="_blank" rel="noopener">muse.ai</a>，确认已经登录（普通窗口，不要用无痕窗口）</li>
+      <li>按 <b>F12</b> → <b>Application</b>（应用）→ 左侧 <b>Cookies</b> → <b>https://muse.ai</b></li>
+      <li>找到 <code>hatch_sess</code> 这一行，双击 Value 那格，全选复制，贴到下面</li>
+    </ol>
+    <textarea id="cookie" placeholder="hatch_sess 的值" autocomplete="off"></textarea>
+    <div class="row">
+      <button class="primary" id="save-cookie">保存并检查</button>
+      <button id="muse-check">重新检查</button>
+    </div>
+    <div id="muse-out"></div>
+    <p class="note">这个 cookie 等于你的 Muse 登录，只贴在这里，不要发给别人。日后登录过期（LINE 会提示），照同样步骤重贴一次。</p>
+  </section>
+
+  <!-- 3. Connection -->
+  <section class="card" id="c-connect">
+    <h2><span class="num">3</span>让 LINE 连到这台电脑<span class="chip">未完成</span></h2>
+    <div class="modes">
+      <label class="mode"><input type="radio" name="mode" value="quick">
+        <div><b>自动（推荐）</b><span>用 Cloudflare 免费快速隧道，不需要账号、域名或路由器设置。网址每次重启会变，程序会自动更新到 LINE。</span></div></label>
+      <label class="mode"><input type="radio" name="mode" value="cloudflare">
+        <div><b>我自己的 Cloudflare 隧道</b><span>固定网址。在 Cloudflare Zero Trust 建好隧道，Public hostname 的服务设为 <code>http://localhost:<span class="port">8000</span></code>。</span></div></label>
+      <label class="mode"><input type="radio" name="mode" value="direct">
+        <div><b>我有域名，并已设置端口转发</b><span>域名指向这台电脑的公网 IP，路由器把 80 和 443 端口转发到这台电脑。程序用 Caddy 自动申请 HTTPS 证书。</span></div></label>
+    </div>
+    <div id="f-hostname" class="hidden">
+      <label for="hostname">公开网址（域名）</label>
+      <input id="hostname" type="text" placeholder="例如 line-muse.example.com">
+    </div>
+    <div id="f-tunnel" class="hidden">
+      <label for="tunnel">Cloudflare 隧道令牌</label>
+      <input id="tunnel" type="password" autocomplete="off" placeholder="安装命令里 service install 后面那一长串">
+    </div>
+    <div class="row">
+      <button class="primary" id="save-connect">连线</button>
+      <button id="check-webhook">重新测试 webhook</button>
+    </div>
+    <div class="kv" id="connect-kv"></div>
+    <div id="connect-out"></div>
+    <details><summary>连接程序日志</summary><pre class="log" id="connect-log"></pre></details>
+  </section>
+
+  <!-- 4. Owner -->
+  <section class="card" id="c-owner">
+    <h2><span class="num">4</span>绑定你的 LINE<span class="chip">未完成</span></h2>
+    <div id="owner-unbound">
+      <p class="note">只有绑定的这一个 LINE 账号能和 Muse 对话，其他人发消息一律不理。</p>
+      <ol>
+        <li>用手机 LINE 加官方帐号为好友<span id="friend-link"></span></li>
+        <li>按「产生验证码」</li>
+        <li>10 分钟内，把验证码发给官方帐号</li>
+      </ol>
+      <div class="row"><button class="primary" id="bind-code">产生验证码</button></div>
+      <div id="code-box" class="hidden"><div class="code" id="code"></div><div class="note" id="code-left"></div></div>
+    </div>
+    <div id="owner-bound" class="hidden">
+      <div class="msg ok">已绑定。你在 LINE 里对官方帐号说的话都会传给 Muse。</div>
+      <div class="row"><button id="unbind">解除绑定</button></div>
+    </div>
+  </section>
+
+  <!-- Options -->
+  <section class="card">
+    <h2>选项</h2>
+    <label><input type="checkbox" id="push"> Muse 做完慢任务时主动推送给我（会占用 LINE 每月的推送额度）</label>
+    <label for="limit">每天最多推送几次</label>
+    <input id="limit" type="number" min="0" max="200">
+    <div class="row"><button id="save-options">保存选项</button></div>
+    <div id="options-out"></div>
+    <p class="note" id="bridge-line"></p>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let S = null, formTouched = false;
+
+function msg(el, text, kind) {
+  el.innerHTML = "";
+  if (!text) return;
+  const d = document.createElement("div");
+  d.className = "msg " + (kind || "");
+  d.textContent = text;
+  el.appendChild(d);
+}
+
+async function api(path, data, btn) {
+  if (btn) btn.disabled = true;
+  try {
+    const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify(data || {}) });
+    const j = await r.json();
+    if (j.state) render(j.state);
+    return j;
+  } catch (e) {
+    return { ok: false, error: "连不上设置程序：" + e };
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function setStep(id, done, label) {
+  const c = $(id);
+  c.classList.toggle("done", !!done);
+  c.querySelector(".chip").textContent = done ? "完成" : (label || "未完成");
+}
+
+function kv(el, rows) {
+  el.innerHTML = "";
+  for (const [k, v] of rows) {
+    if (v === undefined || v === null || v === "") continue;
+    const a = document.createElement("div"); a.textContent = k;
+    const b = document.createElement("div"); b.textContent = v; b.className = "mono";
+    el.append(a, b);
+  }
+}
+
+function render(s) {
+  S = s;
+  $("banner").style.display = s.ready ? "block" : "none";
+  document.querySelectorAll(".port").forEach(e => e.textContent = s.connect.port);
+
+  // 1. LINE
+  setStep("c-line", s.steps.line);
+  $("secret").placeholder = s.line.has_secret ? "已设置（留空表示不修改）" : "";
+  $("token").placeholder = s.line.has_token ? "已设置（留空表示不修改）" : "";
+  if (s.line.error) msg($("line-out"), s.line.error, "err");
+  else if (s.line.bot && s.line.bot.displayName)
+    msg($("line-out"), `已连接官方帐号：${s.line.bot.displayName}（${s.line.bot.basicId}）`, "ok");
+
+  // 2. Muse
+  setStep("c-muse", s.steps.muse);
+  if (s.muse.ok) msg($("muse-out"), `Muse 连线正常（VM ${s.muse.vm_id}）`, "ok");
+  else if (s.muse.ok === false) msg($("muse-out"), s.muse.error, "err");
+  else msg($("muse-out"), "正在检查…", "");
+
+  // 3. Connection
+  const c = s.connect, w = s.webhook, t = w.test || {};
+  setStep("c-connect", s.steps.connect, c.status === "starting" ? "连线中…" : "未完成");
+  if (!formTouched) {
+    const r = document.querySelector(`input[name=mode][value="${c.configured_mode}"]`);
+    if (r) r.checked = true;
+    if (!$("hostname").value) $("hostname").value = c.public_hostname || "";
+    toggleFields();
+  }
+  $("tunnel").placeholder = c.has_tunnel_token ? "已设置（留空表示不修改）" : "安装命令里 service install 后面那一长串";
+  const statusText = { stopped: "未启动", starting: "启动中…", running: "运行中", error: "出错" }[c.status] || c.status;
+  kv($("connect-kv"), [
+    ["连接状态", statusText],
+    ["公开网址", c.public_url],
+    ["Webhook", w.endpoint],
+    ["LINE 测试", w.test ? (t.success ? "✅ 成功" : `❌ 失败（HTTP ${t.statusCode}）`) : (w.set ? "测试中…" : "")],
+    ["Use webhook", w.active === true ? "已打开" : (w.active === false ? "❌ 未打开" : "")],
+  ]);
+  if (!s.line.configured) msg($("connect-out"), "请先完成第 1 步。", "warn");
+  else if (c.status === "error") msg($("connect-out"), c.message, "err");
+  else if (w.advice) msg($("connect-out"), w.advice, t.success === false || w.active === false ? "err" : "");
+  else if (c.message) msg($("connect-out"), c.message, "");
+  else msg($("connect-out"), "", "");
+  $("connect-log").textContent = (c.log || []).join("\n");
+
+  // 4. Owner
+  setStep("c-owner", s.steps.owner);
+  $("owner-unbound").classList.toggle("hidden", s.owner.bound);
+  $("owner-bound").classList.toggle("hidden", !s.owner.bound);
+  const fl = $("friend-link"); fl.innerHTML = "";
+  if (s.line.add_friend_url) {
+    fl.append("：搜索 ");
+    const b = document.createElement("b"); b.textContent = s.line.bot.basicId; fl.append(b);
+    fl.append("，或用手机扫 ");
+    const a = document.createElement("a"); a.href = s.line.add_friend_url; a.target = "_blank";
+    a.rel = "noopener"; a.textContent = "这个页面的 QR code"; fl.append(a);
+  }
+  const live = s.owner.code && s.owner.seconds_left > 0;
+  $("code-box").classList.toggle("hidden", !live);
+  if (live) {
+    $("code").textContent = s.owner.code;
+    $("code-left").textContent = `还有 ${Math.floor(s.owner.seconds_left / 60)} 分 ${s.owner.seconds_left % 60} 秒有效`;
+  }
+
+  // Options
+  if (document.activeElement !== $("limit")) $("limit").value = s.options.push_daily_limit;
+  $("push").checked = s.options.push_when_done;
+  const br = s.bridge;
+  $("bridge-line").textContent = `目前：${br.busy ? "Muse 正在处理任务" : "空闲"}，排队 ${br.queued} 个，待查看结果 ${br.outbox} 则。`;
+}
+
+function mode() { const r = document.querySelector("input[name=mode]:checked"); return r ? r.value : "quick"; }
+function toggleFields() {
+  const m = mode();
+  $("f-hostname").classList.toggle("hidden", m === "quick");
+  $("f-tunnel").classList.toggle("hidden", m !== "cloudflare");
+}
+document.querySelectorAll("input[name=mode]").forEach(r => r.addEventListener("change", () => { formTouched = true; toggleFields(); }));
+$("hostname").addEventListener("input", () => formTouched = true);
+
+$("save-line").onclick = async (e) => {
+  const j = await api("/api/line", { channel_secret: $("secret").value, access_token: $("token").value }, e.target);
+  if (!j.ok) msg($("line-out"), j.error, "err"); else { $("secret").value = ""; $("token").value = ""; }
+};
+$("muse-check").onclick = (e) => api("/api/muse/check", {}, e.target);
+$("save-cookie").onclick = async (e) => {
+  const j = await api("/api/muse/cookie", { cookie: $("cookie").value }, e.target);
+  if (!j.ok) msg($("muse-out"), j.error, "err"); else $("cookie").value = "";
+};
+$("save-connect").onclick = async (e) => {
+  const j = await api("/api/connect", { mode: mode(), public_hostname: $("hostname").value, tunnel_token: $("tunnel").value }, e.target);
+  if (!j.ok) msg($("connect-out"), j.error, "err");
+  else { $("tunnel").value = ""; $("hostname").value = j.state.connect.public_hostname || ""; formTouched = false; }
+};
+$("check-webhook").onclick = async (e) => { const j = await api("/api/webhook/check", {}, e.target); if (!j.ok) msg($("connect-out"), j.error, "err"); };
+$("bind-code").onclick = async (e) => { const j = await api("/api/bind/code", {}, e.target); if (!j.ok) alert(j.error); };
+$("unbind").onclick = (e) => { if (confirm("解除绑定后，需要重新用验证码绑定。确定吗？")) api("/api/bind/reset", {}, e.target); };
+$("save-options").onclick = async (e) => {
+  const j = await api("/api/options", { push_when_done: $("push").checked, push_daily_limit: Number($("limit").value) }, e.target);
+  msg($("options-out"), j.ok ? "已保存。" : j.error, j.ok ? "ok" : "err");
+};
+
+async function poll() {
+  try { render(await (await fetch("/api/state")).json()); } catch (e) {}
+}
+poll(); setInterval(poll, 2500);
+</script>
+</body>
+</html>
